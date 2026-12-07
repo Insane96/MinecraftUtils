@@ -33,9 +33,13 @@ public class Builder(Instance instance, PackConfig config, string version, strin
                     Log.Warn($"mods/{jar} is not a CurseForge addon: it is in the server pack but not in the client zip");
         }
 
-        foreach (Addon addon in instance.Addons)
-            if (addon.RelativePath != null && !File.Exists(Path.Combine(InstancePath, addon.RelativePath)))
-                Log.Warn($"{addon.Name}: {addon.RelativePath} is in minecraftinstance.json but not on disk");
+        // The manifest lists every addon of minecraftinstance.json, so a jar deleted by hand would still be installed by clients
+        string[] missing = instance.Addons
+            .Where(a => a.RelativePath != null && !File.Exists(Path.Combine(InstancePath, a.RelativePath)))
+            .Select(a => $"{a.Name}: {a.RelativePath}")
+            .ToArray();
+        if (missing.Length > 0)
+            throw new PackException($"In minecraftinstance.json but not on disk, so they would be in the client manifest (remove them from the instance in the CurseForge app):{Environment.NewLine}  {string.Join(Environment.NewLine + "  ", missing)}");
     }
 
     public void BuildClient()

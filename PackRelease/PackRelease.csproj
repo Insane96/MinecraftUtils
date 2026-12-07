@@ -10,7 +10,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>packrelease</ToolCommandName>
     <PackageId>PackRelease</PackageId>
-    <Version>1.5.1</Version>
+    <Version>1.5.2</Version>
     <Authors>Insane96</Authors>
     <Description>Builds and publishes CurseForge modpack releases</Description>
     <PackageOutputPath>$(MSBuildThisFileDirectory)..\nupkg</PackageOutputPath>
