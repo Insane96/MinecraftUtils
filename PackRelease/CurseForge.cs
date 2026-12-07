@@ -77,21 +77,43 @@ public class CurseForgeClient : IDisposable
         ];
     }
 
+    /// <summary>CurseForge's error when <see cref="UploadMetadata.ParentFileId"/> isn't usable yet, e.g. right after uploading it.</summary>
+    private const int InvalidParentFileError = 1012;
+    private const int ParentFileRetries = 5;
+    private static readonly TimeSpan ParentFileRetryDelay = TimeSpan.FromSeconds(30);
+
     public async Task<int> UploadFile(int projectId, string filePath, UploadMetadata metadata)
     {
         string json = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
-        using MultipartFormDataContent content = new();
-        content.Add(new StringContent(json, Encoding.UTF8, "application/json"), "metadata");
-        StreamContent file = new(File.OpenRead(filePath));
-        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
-        content.Add(file, "file", Path.GetFileName(filePath));
+        for (int attempt = 1; ; attempt++)
+        {
+            using MultipartFormDataContent content = new();
+            content.Add(new StringContent(json, Encoding.UTF8, "application/json"), "metadata");
+            StreamContent file = new(File.OpenRead(filePath));
+            file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+            content.Add(file, "file", Path.GetFileName(filePath));
 
-        using var response = await http.PostAsync($"/api/projects/{projectId}/upload-file", content);
-        string body = await response.Content.ReadAsStringAsync();
-        if (!response.IsSuccessStatusCode)
+            using var response = await http.PostAsync($"/api/projects/{projectId}/upload-file", content);
+            string body = await response.Content.ReadAsStringAsync();
+            if (response.IsSuccessStatusCode)
+                return JsonNode.Parse(body)?["id"]?.GetValue<int>()
+                       ?? throw new PackException($"CurseForge upload: no file id in the response: {body}");
+
+            // A parent file uploaded seconds ago isn't accepted yet: wait for CurseForge to register it
+            if (metadata.ParentFileId != null && attempt <= ParentFileRetries && ErrorCode(body) == InvalidParentFileError)
+            {
+                Log.Info($"Parent file {metadata.ParentFileId} not available yet, retrying in {ParentFileRetryDelay.TotalSeconds:0}s ({attempt}/{ParentFileRetries})");
+                await Task.Delay(ParentFileRetryDelay);
+                continue;
+            }
             throw new PackException($"CurseForge upload of {Path.GetFileName(filePath)} failed ({(int)response.StatusCode} {response.ReasonPhrase}): {body}");
-        return JsonNode.Parse(body)?["id"]?.GetValue<int>()
-               ?? throw new PackException($"CurseForge upload: no file id in the response: {body}");
+        }
+    }
+
+    private static int? ErrorCode(string body)
+    {
+        try { return JsonNode.Parse(body)?["errorCode"]?.GetValue<int>(); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; }
     }
 
     private async Task<JsonArray> GetArray(string path)

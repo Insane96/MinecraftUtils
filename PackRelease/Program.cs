@@ -106,6 +106,7 @@ static async Task Publish(Context context, Dictionary<string, string?> options)
     Log.Info($"Game versions: {context.Instance.GameVersion}, {context.Instance.ModLoaderName} (ids {string.Join(", ", gameVersions)}), {cf.ReleaseType}");
     Log.Info($"Changelog: {changelog.Split('\n').Length} lines, starting with \"{changelog.Split('\n')[0]}\"");
 
+    bool clientJustUploaded = false;
     if (state.ClientFileId is { } existingClient)
     {
         Log.Info($"Client zip already uploaded as file {existingClient} (from {Path.GetFileName(statePath)})");
@@ -124,6 +125,7 @@ static async Task Publish(Context context, Dictionary<string, string?> options)
             });
             state.Save(statePath);
             Log.Info($"Uploaded: file {state.ClientFileId}");
+            clientJustUploaded = true;
         }
     }
 
@@ -136,6 +138,12 @@ static async Task Publish(Context context, Dictionary<string, string?> options)
         Log.Info($"{(dryRun ? "Would upload" : "Uploading")} {Path.GetFileName(builder.ServerZip)} as an additional file ({SizeMb(builder.ServerZip)})");
         if (!dryRun)
         {
+            // CurseForge rejects a parent file uploaded seconds ago (error 1012): give it time before sending 190 MB
+            if (clientJustUploaded)
+            {
+                Log.Info("Waiting 30s for CurseForge to register the client zip");
+                await Task.Delay(TimeSpan.FromSeconds(30));
+            }
             state.ServerFileId = await client.UploadFile(cf.ProjectId, builder.ServerZip, new UploadMetadata
             {
                 Changelog = changelog,
